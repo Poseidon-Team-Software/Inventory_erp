@@ -92,6 +92,17 @@ export default function InventoryPage() {
   const [scanLookupLoading, setScanLookupLoading] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState<{ entryId: string; existingQty: number } | null>(null);
 
+  // Edit / delete
+  const [editRow, setEditRow] = useState<InventoryRow | null>(null);
+  const [editQty, setEditQty] = useState(0);
+  const [editMinQty, setEditMinQty] = useState(0);
+  const [editLocation, setEditLocation] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [deleteRow, setDeleteRow] = useState<InventoryRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const partDropRef = useRef<HTMLDivElement>(null);
 
   // ── Data fetch ────────────────────────────────────────────────────────────
@@ -396,6 +407,74 @@ export default function InventoryPage() {
     setDuplicateWarning(null);
   }
 
+  // ── Edit / delete ─────────────────────────────────────────────────────────
+
+  function openEdit(r: InventoryRow) {
+    setEditRow(r);
+    setEditQty(r.quantity);
+    setEditMinQty(r.min_quantity);
+    setEditLocation(r.location ?? "");
+    setEditError(null);
+  }
+
+  async function saveEdit() {
+    if (!editRow) return;
+    setEditSaving(true);
+    setEditError(null);
+
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    const { error } = await supabase
+      .from("inventory")
+      .update({
+        quantity: editQty,
+        min_quantity: editMinQty,
+        location: editLocation || null,
+        updated_by: user?.id ?? null,
+        last_updated: new Date().toISOString(),
+      })
+      .eq("entry_id", editRow.entry_id);
+
+    setEditSaving(false);
+
+    if (error) {
+      setEditError(
+        error.code === "23505"
+          ? "This part is already in that box — edit that entry instead, or delete this one."
+          : error.message
+      );
+      return;
+    }
+
+    await fetchInventory(supabase);
+    setEditRow(null);
+  }
+
+  function openDelete(r: InventoryRow) {
+    setDeleteRow(r);
+    setDeleteError(null);
+  }
+
+  async function confirmDelete() {
+    if (!deleteRow) return;
+    setDeleting(true);
+    setDeleteError(null);
+
+    const supabase = createClient();
+    const { error } = await supabase.from("inventory").delete().eq("entry_id", deleteRow.entry_id);
+
+    setDeleting(false);
+
+    if (error) {
+      setDeleteError(error.message);
+      return;
+    }
+
+    await fetchInventory(supabase);
+    setDeleteRow(null);
+  }
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
@@ -466,6 +545,7 @@ export default function InventoryPage() {
                 {COLS.map((h) => (
                   <th key={h} className="px-4 py-3 font-medium whitespace-nowrap">{h}</th>
                 ))}
+                {canInsert && <th className="px-4 py-3" aria-label="Actions" />}
               </tr>
             </thead>
             <tbody>
@@ -497,6 +577,33 @@ export default function InventoryPage() {
                       {order > 0 ? <span className="font-semibold text-red-500">{order}</span> : "—"}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">{r.boxes?.name ?? "—"}</td>
+                    {canInsert && (
+                      <td className="px-2 py-2 whitespace-nowrap text-right">
+                        <button
+                          onClick={() => openEdit(r)}
+                          title="Edit"
+                          aria-label="Edit entry"
+                          className="p-2 rounded-lg text-[#1c1c1e]/50 hover:text-[#ee8000] hover:bg-[#ee8000]/10 transition"
+                        >
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M12 20h9" />
+                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                          </svg>
+                        </button>
+                        <button
+                          onClick={() => openDelete(r)}
+                          title="Delete"
+                          aria-label="Delete entry"
+                          className="p-2 rounded-lg text-[#1c1c1e]/50 hover:text-red-500 hover:bg-red-50 transition"
+                        >
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M3 6h18" />
+                            <path d="M8 6V4h8v2" />
+                            <path d="M19 6l-1 14H6L5 6" />
+                          </svg>
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -789,6 +896,121 @@ export default function InventoryPage() {
             </div>
             </>
           )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Edit Entry Modal ── */}
+      {editRow && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-4"
+          onClick={(e) => { if (e.target === e.currentTarget) setEditRow(null); }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
+            <h2 className="text-lg font-semibold text-[#1c1c1e] mb-1">Edit Entry</h2>
+            <p className="text-sm text-[#1c1c1e]/60 mb-5 truncate">
+              <span className="font-mono">{editRow.parts?.part_num ?? "—"}</span>
+              {editRow.parts?.description ? ` — ${editRow.parts.description}` : ""}
+            </p>
+
+            <div className="flex gap-3 mb-4">
+              <div className="flex-1">
+                <label className="block text-[10px] font-semibold text-[#1c1c1e]/50 mb-1.5 uppercase tracking-widest">
+                  Quantity in this box
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editQty}
+                  onChange={(e) => setEditQty(Math.max(0, Number(e.target.value)))}
+                  className="w-full px-4 py-2.5 rounded-xl border border-[#1c1c1e]/15 text-sm text-[#1c1c1e] focus:outline-none focus:ring-2 focus:ring-[#ee8000]/50 transition"
+                />
+              </div>
+              <div className="flex-1">
+                <label className="block text-[10px] font-semibold text-[#1c1c1e]/50 mb-1.5 uppercase tracking-widest">
+                  Min Qty
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editMinQty}
+                  onChange={(e) => setEditMinQty(Math.max(0, Number(e.target.value)))}
+                  className="w-full px-4 py-2.5 rounded-xl border border-[#1c1c1e]/15 text-sm text-[#1c1c1e] focus:outline-none focus:ring-2 focus:ring-[#ee8000]/50 transition"
+                />
+              </div>
+            </div>
+
+            <div className="mb-6">
+              <label className="block text-[10px] font-semibold text-[#1c1c1e]/50 mb-1.5 uppercase tracking-widest">
+                Location
+              </label>
+              <SelectDropdown
+                value={editLocation}
+                onChange={setEditLocation}
+                placeholder="No location"
+                nullLabel="No location"
+                options={boxes.map((b) => ({
+                  value: b.box_id,
+                  label: b.name,
+                  description: b.description ?? undefined,
+                  colour: b.colour ?? undefined,
+                }))}
+              />
+            </div>
+
+            {editError && <p className="text-xs text-red-500 mb-4">{editError}</p>}
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => setEditRow(null)}
+                className="flex-1 px-4 py-2.5 rounded-xl border border-[#1c1c1e]/15 text-sm text-[#1c1c1e]/70 hover:bg-[#1c1c1e]/5 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={saveEdit}
+                disabled={editSaving}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-[#ee8000] text-white text-sm font-medium hover:bg-[#d97000] disabled:opacity-40 disabled:cursor-not-allowed transition"
+              >
+                {editSaving ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Delete Confirm Modal ── */}
+      {deleteRow && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-4"
+          onClick={(e) => { if (e.target === e.currentTarget) setDeleteRow(null); }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
+            <h2 className="text-lg font-semibold text-[#1c1c1e] mb-3">Delete Entry?</h2>
+            <p className="text-sm text-[#1c1c1e]/70 mb-6">
+              This removes <span className="font-semibold">{deleteRow.quantity}</span> ×{" "}
+              <span className="font-mono">{deleteRow.parts?.part_num ?? "—"}</span> from{" "}
+              <span className="font-semibold">{deleteRow.boxes?.name ?? "no location"}</span>. The part stays in
+              the catalog. This can&apos;t be undone.
+            </p>
+
+            {deleteError && <p className="text-xs text-red-500 mb-4">{deleteError}</p>}
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => setDeleteRow(null)}
+                className="flex-1 px-4 py-2.5 rounded-xl border border-[#1c1c1e]/15 text-sm text-[#1c1c1e]/70 hover:bg-[#1c1c1e]/5 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmDelete}
+                disabled={deleting}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-red-600 text-white text-sm font-medium hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              >
+                {deleting ? "Deleting…" : "Delete"}
+              </button>
+            </div>
           </div>
         </div>
       )}
