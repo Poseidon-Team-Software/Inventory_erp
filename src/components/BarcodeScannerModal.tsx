@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
 import type { IScannerControls } from "@zxing/browser";
 import { BarcodeFormat, DecodeHintType } from "@zxing/library";
+import { playScanSound } from "@/lib/scanSound";
 
 // Supplier packing labels (Mouser, DigiKey, ...) carry several 1D barcodes
 // for PO/lot/quantity/etc alongside one 2D code that encodes the actual
@@ -66,6 +67,7 @@ export default function BarcodeScannerModal({ open, onClose, onDetected }: Props
           if (result && !detectedRef.current) {
             detectedRef.current = true;
             controlsRef.current?.stop();
+            playScanSound();
             onDetectedRef.current(result.getText());
           }
         }

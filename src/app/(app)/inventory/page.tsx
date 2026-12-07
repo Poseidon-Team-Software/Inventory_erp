@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import SelectDropdown from "@/components/SelectDropdown";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import { parseSupplierLabel } from "@/lib/supplierLabel";
+import { unlockScanSound } from "@/lib/scanSound";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -493,7 +494,10 @@ export default function InventoryPage() {
         {canInsert && (
         <>
         <button
-          onClick={() => setShowScanner(true)}
+          onClick={() => {
+            unlockScanSound();
+            setShowScanner(true);
+          }}
           className="px-4 py-2.5 rounded-xl border border-[#1c1c1e]/15 bg-white text-[#1c1c1e] text-sm font-medium hover:bg-[#1c1c1e]/5 transition flex items-center gap-2 whitespace-nowrap"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
